@@ -1,15 +1,12 @@
 
--- KAI AUTO WORD SOLVER V4
--- GUI + DATABASE + WORD SEARCH
+-- KAI AUTO WORD SOLVER
+-- StarterPlayerScripts > KaiAutoWord
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local player = Players.LocalPlayer
-
-local database = require(
-    game:GetService("ReplicatedStorage"):WaitForChild("WordDatabase")
-)
-
-local words = database.Words
+local remote = ReplicatedStorage:WaitForChild("KaiWordSearch")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "KaiAutoWord"
@@ -17,140 +14,149 @@ gui.ResetOnSpawn = false
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(280,340)
-frame.Position = UDim2.new(.5,-140,.3,0)
-frame.BackgroundColor3 = Color3.fromRGB(25,25,38)
+frame.Size = UDim2.fromOffset(280, 320)
+frame.Position = UDim2.new(0.5, -140, 0.3, 0)
+frame.BackgroundColor3 = Color3.fromRGB(24, 24, 38)
 frame.Active = true
 frame.Draggable = true
 frame.Parent = gui
 
-local function make(class,text,y,height)
+local function create(class, text, y, height)
     local obj = Instance.new(class)
-    obj.Size = UDim2.new(1,-16,0,height)
-    obj.Position = UDim2.fromOffset(8,y)
+    obj.Size = UDim2.new(1, -16, 0, height)
+    obj.Position = UDim2.fromOffset(8, y)
     obj.Text = text
     obj.Parent = frame
     return obj
 end
 
-local title = make("TextLabel","KAI AUTO WORD V4",5,32)
+local title = create("TextLabel", "KAI AUTO WORD V3", 5, 35)
+title.BackgroundColor3 = Color3.fromRGB(40, 70, 120)
 title.TextColor3 = Color3.new(1,1,1)
-title.BackgroundColor3 = Color3.fromRGB(40,70,120)
+title.TextSize = 18
 
-local status = make("TextLabel","DATABASE: "..(database.Loaded and "READY" or "FAILED"),42,25)
+local toggle = create("TextButton", "AUTO DETECT: ON", 45, 32)
+toggle.BackgroundColor3 = Color3.fromRGB(30,130,80)
+toggle.TextColor3 = Color3.new(1,1,1)
 
-local detected = make("TextLabel","KATA: MENUNGGU",72,30)
+local detected = create("TextLabel", "KATA: MENUNGGU", 85, 35)
+detected.TextColor3 = Color3.new(1,1,1)
 
-local output = make("TextLabel","JAWABAN:\n-",108,170)
+local status = create("TextLabel", "DATABASE: MEMUAT", 125, 25)
+status.TextColor3 = Color3.fromRGB(255,220,100)
+
+local output = create("TextBox", "JAWABAN AKAN MUNCUL DI SINI", 155, 145)
+output.BackgroundColor3 = Color3.fromRGB(40,40,55)
+output.TextColor3 = Color3.fromRGB(100,255,160)
+output.TextSize = 16
 output.TextWrapped = true
 output.TextYAlignment = Enum.TextYAlignment.Top
-output.TextColor3 = Color3.fromRGB(100,255,150)
-
-local toggle = make("TextButton","AUTO DETECT: ON",285,25)
-local copy = make("TextButton","COPY JAWABAN",312,25)
+output.ClearTextOnFocus = false
+output.MultiLine = true
 
 local enabled = true
 local lastWord = ""
-local currentAnswer = ""
 
+-- Perkiraan suku kata terakhir bahasa Indonesia.
 local function lastSyllable(word)
-    local vowels = "aiueo"
-    local last = 0
+    local lastVowel = 0
 
-    for i = #word,1,-1 do
-        if vowels:find(word:sub(i,i),1,true) then
-            last = i
+    for i = #word, 1, -1 do
+        if word:sub(i,i):match("[aiueo]") then
+            lastVowel = i
             break
         end
     end
 
-    if last == 0 then return "" end
+    if lastVowel == 0 then
+        return ""
+    end
 
-    local start = last
+    local start = lastVowel
 
-    if start > 1 and not vowels:find(
-        word:sub(start-1,start-1),1,true
-    ) then
-        start -= 1
+    if start > 1 and
+        not word:sub(start-1,start-1):match("[aiueo]") then
+        start = start - 1
     end
 
     return word:sub(start)
 end
 
 local function solve(word)
-    local suffix = lastSyllable(word)
-    local answers = {}
+    detected.Text = "KATA: " .. word:upper()
 
-    for candidate in pairs(words) do
-        if candidate ~= word and
-            candidate:sub(1,#suffix) == suffix then
+    local prefix = lastSyllable(word)
 
-            table.insert(answers,candidate)
-        end
-    end
-
-    table.sort(answers)
-
-    currentAnswer = answers[1] or ""
-
-    detected.Text = "KATA: "..word:upper()
-
-    if #answers == 0 then
-        output.Text = "TIDAK ADA JAWABAN"
+    if prefix == "" then
+        output.Text = "Suku kata tidak ditemukan"
         return
     end
 
-    local shown = {}
+    status.Text = "MENCARI: " .. prefix:upper()
 
-    for i = 1,math.min(20,#answers) do
-        table.insert(shown,i..". "..answers[i]:upper())
+    local success, data = pcall(function()
+        return remote:InvokeServer(prefix, word)
+    end)
+
+    if not success or not data then
+        status.Text = "KONEKSI ERROR"
+        return
     end
 
-    output.Text = "AWALAN: "..suffix:upper()..
-        "\n\n"..table.concat(shown,"\n")
+    if data.status == "loading" then
+        status.Text = "DATABASE MASIH MEMUAT"
+        return
+    end
+
+    if data.status ~= "success" then
+        status.Text = "PENCARIAN GAGAL"
+        return
+    end
+
+    status.Text = "DATABASE: " .. data.total .. " KATA"
+
+    if #data.results == 0 then
+        output.Text = "Tidak ditemukan jawaban"
+        return
+    end
+
+    output.Text = "AWALAN: " .. prefix:upper()
+        .. "\n\n" .. table.concat(data.results, "\n"):upper()
 end
 
 toggle.MouseButton1Click:Connect(function()
     enabled = not enabled
-    toggle.Text = enabled and "AUTO DETECT: ON" or "AUTO DETECT: OFF"
+
+    toggle.Text = enabled
+        and "AUTO DETECT: ON"
+        or "AUTO DETECT: OFF"
+
+    toggle.BackgroundColor3 = enabled
+        and Color3.fromRGB(30,130,80)
+        or Color3.fromRGB(150,50,50)
 end)
 
-copy.MouseButton1Click:Connect(function()
-    if currentAnswer ~= "" then
-        if typeof(setclipboard) == "function" then
-            setclipboard(currentAnswer)
-            copy.Text = "TERSALIN!"
-            task.wait(1)
-            copy.Text = "COPY JAWABAN"
-        end
-    end
-end)
-
--- Isi dengan nama TextLabel kata dari map milikmu.
-local TARGET_LABEL_NAME = "WordLabel"
-
-local function scan()
+task.spawn(function()
     while gui.Parent do
         if enabled then
-            for _,obj in ipairs(player.PlayerGui:GetDescendants()) do
+            for _, obj in ipairs(player.PlayerGui:GetDescendants()) do
                 if obj:IsA("TextLabel")
-                    and obj.Name == TARGET_LABEL_NAME
+                    and not obj:IsDescendantOf(gui)
                     and obj.Visible then
 
-                    local word = obj.Text:lower():gsub("%s+","")
+                    local word = obj.Text:lower():match("^%s*([a-z]+)%s*$")
 
-                    if word:match("^[a-z]+$")
+                    if word and #word >= 3 and #word <= 20
                         and word ~= lastWord then
 
                         lastWord = word
                         solve(word)
+                        break
                     end
                 end
             end
         end
 
-        task.wait(.4)
+        task.wait(0.5)
     end
-end
-
-task.spawn(scan)
+end)
