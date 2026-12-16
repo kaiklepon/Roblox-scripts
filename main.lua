@@ -1,29 +1,27 @@
 
--- KBBI FINDER V2
--- Arceus X | Local Lua
+-- KBBI FINDER V3
+-- Arceus X
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
-
 local player = Players.LocalPlayer
+
+local URL = "https://raw.githubusercontent.com/damzaky/kumpulan-kata-bahasa-indonesia-KBBI/master/list_1.0.0.txt"
+
 local gui = Instance.new("ScreenGui")
-gui.Name = "KBBIFinder"
+gui.Name = "KBBIFinderV3"
 gui.ResetOnSpawn = false
 gui.Parent = player:WaitForChild("PlayerGui")
 
-local words = {}
-local enabled = true
-local lastWord = ""
-
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(290,390)
-frame.Position = UDim2.new(0.5,-145,0.5,-195)
-frame.BackgroundColor3 = Color3.fromRGB(25,25,32)
+frame.Size = UDim2.fromOffset(290,380)
+frame.Position = UDim2.new(0.5,-145,0.5,-190)
+frame.BackgroundColor3 = Color3.fromRGB(24,24,32)
 frame.Parent = gui
 
 local title = Instance.new("TextButton")
 title.Size = UDim2.new(1,0,0,40)
-title.Text = "KBBI FINDER V2"
+title.Text = "KBBI FINDER V3"
 title.BackgroundColor3 = Color3.fromRGB(55,55,80)
 title.TextColor3 = Color3.new(1,1,1)
 title.Parent = frame
@@ -31,7 +29,7 @@ title.Parent = frame
 local input = Instance.new("TextBox")
 input.Position = UDim2.fromOffset(10,50)
 input.Size = UDim2.new(1,-20,0,35)
-input.PlaceholderText = "Kata saat ini..."
+input.PlaceholderText = "Masukkan kata..."
 input.Text = ""
 input.Parent = frame
 
@@ -56,84 +54,113 @@ output.TextXAlignment = Enum.TextXAlignment.Left
 output.TextYAlignment = Enum.TextYAlignment.Top
 output.TextWrapped = true
 output.TextSize = 14
-output.Text = "Memuat kamus..."
+output.Text = "Mengunduh kamus..."
 output.Parent = frame
 
-local function loadWords()
-    local url = "https://raw.githubusercontent.com/damzaky/kumpulan-kata-bahasa-indonesia-KBBI/master/list_1.0.0.txt"
+local dictionary = {}
+local enabled = true
+local lastWord = ""
 
-    local ok,data = pcall(function()
-        return game:HttpGet(url)
+local function loadDictionary()
+    local ok, data = pcall(function()
+        return game:HttpGet(URL)
     end)
 
     if not ok then
-        output.Text = "Gagal memuat kamus."
+        output.Text = "Gagal mengunduh kamus.\nExecutor tidak mendukung HTTP."
         return
     end
 
     for word in data:gmatch("[^\r\n]+") do
         word = word:lower():gsub("%s+","")
         if word:match("^[a-z]+$") then
-            table.insert(words,word)
+            table.insert(dictionary,word)
         end
     end
 
-    table.sort(words)
-    output.Text = "Kamus siap: "..#words.." kata"
+    table.sort(dictionary)
+    output.Text = "KBBI dimuat: "..#dictionary.." kata"
 end
 
-local function findWords()
-    local key = input.Text:lower():gsub("%s+","")
-    if key == "" then return end
+local function getEnding(word)
+    word = word:lower():gsub("[^a-z]","")
+    local vowel = nil
 
-    local found = {}
-
-    for _,word in ipairs(words) do
-        if word:sub(1,#key) == key and word ~= key then
-            table.insert(found,word)
+    for i = #word,1,-1 do
+        if word:sub(i,i):match("[aiueo]") then
+            vowel = i
+            break
         end
     end
 
-    output.Text = "Kata kunci: "..key
+    if not vowel then return word end
+
+    local start = vowel
+    if start > 1 and not word:sub(start-1,start-1):match("[aiueo]") then
+        start = start - 1
+    end
+
+    return word:sub(start)
+end
+
+local function findWords(word)
+    local key = getEnding(word)
+    local found = {}
+
+    for _,candidate in ipairs(dictionary) do
+        if candidate:sub(1,#key) == key
+            and candidate ~= word:lower() then
+            table.insert(found,candidate)
+        end
+    end
+
+    output.Text = "Kata: "..word
+        .."\nAkhiran perkiraan: "..key
         .."\nJumlah: "..#found
         .."\n\n"..table.concat(found,"\n")
 end
 
-search.MouseButton1Click:Connect(findWords)
+search.MouseButton1Click:Connect(function()
+    if input.Text ~= "" then
+        findWords(input.Text)
+    end
+end)
 
 toggle.MouseButton1Click:Connect(function()
     enabled = not enabled
     toggle.Text = enabled and "AUTO: ON" or "AUTO: OFF"
 end)
 
--- Deteksi teks GUI bernama CurrentWord
+-- Deteksi label GUI bernama CurrentWord
 task.spawn(function()
     while task.wait(0.5) do
         if enabled then
             local label = player.PlayerGui:FindFirstChild("CurrentWord",true)
 
             if label and label:IsA("TextLabel") then
-                if label.Text ~= lastWord and label.Text ~= "" then
-                    lastWord = label.Text
-                    input.Text = label.Text
-                    findWords()
+                local word = label.Text
+
+                if word ~= "" and word ~= lastWord then
+                    lastWord = word
+                    input.Text = word
+                    findWords(word)
                 end
             end
         end
     end
 end)
 
--- Drag menu
+-- Geser menu
 local dragging = false
 local dragStart
-local startPos
+local startPosition
 
 title.InputBegan:Connect(function(obj)
     if obj.UserInputType == Enum.UserInputType.Touch
         or obj.UserInputType == Enum.UserInputType.MouseButton1 then
         dragging = true
         dragStart = obj.Position
-        startPos = frame.Position
+        startPosition = frame.Position
     end
 end)
 
@@ -141,8 +168,10 @@ UIS.InputChanged:Connect(function(obj)
     if dragging then
         local delta = obj.Position - dragStart
         frame.Position = UDim2.new(
-            startPos.X.Scale,startPos.X.Offset+delta.X,
-            startPos.Y.Scale,startPos.Y.Offset+delta.Y
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
         )
     end
 end)
@@ -151,4 +180,4 @@ UIS.InputEnded:Connect(function()
     dragging = false
 end)
 
-task.spawn(loadWords)
+task.spawn(loadDictionary)
